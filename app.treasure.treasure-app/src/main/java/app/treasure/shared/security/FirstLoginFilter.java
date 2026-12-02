@@ -14,8 +14,10 @@ import jakarta.ws.rs.Priorities;
 
 /**
  * Runs on every request that reached a controller. If the signed-in user has no
- * Member row yet, one is created from the ID token. Only real OIDC logins carry
- * a token; test identities and anonymous requests are skipped.
+ * Member row yet, one is created from the ID token. The sign-in is then
+ * recorded on the member, with whether it carries the admin role, which is what
+ * the member's API keys are measured against. Only real OIDC logins carry a
+ * token; test identities, API keys and anonymous requests are skipped.
  */
 @ApplicationScoped
 public class FirstLoginFilter
@@ -40,10 +42,23 @@ public class FirstLoginFilter
 			return;
 		}
 		String username = securityIdentity.getPrincipal().getName();
-		if (username == null || username.isBlank() || memberProvisioningService.isKnown(username))
+		if (username == null || username.isBlank())
 		{
 			return;
 		}
+		if (!memberProvisioningService.isKnown(username))
+		{
+			ensureMember(username, token);
+		}
+		boolean admin = securityIdentity.hasRole(Roles.ADMIN);
+		if (!memberProvisioningService.isSignInRecorded(username, admin))
+		{
+			memberProvisioningService.recordSignIn(username, admin);
+		}
+	}
+
+	private void ensureMember(String username, JsonWebToken token)
+	{
 		try
 		{
 			memberProvisioningService.ensureMember(username, token);

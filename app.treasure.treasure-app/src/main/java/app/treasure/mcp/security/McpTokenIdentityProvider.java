@@ -1,7 +1,5 @@
 package app.treasure.mcp.security;
 
-import java.util.Set;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,8 +18,9 @@ import jakarta.inject.Inject;
 
 /**
  * Turns a valid MCP token into the identity of its member: the principal is the
- * member's userName, the same name the OIDC login produces, and the roles are
- * the ones stored with the token.
+ * member's userName, the same name the OIDC login produces, and the role is
+ * {@link Roles#ADMIN}: {@link McpTokenService#authenticate} accepts a token
+ * only while its member is an admin.
  */
 @ApplicationScoped
 public class McpTokenIdentityProvider implements IdentityProvider<McpTokenAuthenticationRequest>
@@ -50,22 +49,13 @@ public class McpTokenIdentityProvider implements IdentityProvider<McpTokenAuthen
 		McpToken token = tokenService.authenticate(secret);
 		if (token == null)
 		{
-			LOG.warn("Rejected an MCP request with an unknown or revoked token");
+			LOG.warn("Rejected an MCP request: its token is unknown, revoked, expired or no longer accepted");
 			throw new AuthenticationFailedException("Invalid MCP token");
-		}
-		Set<String> roles = token.getRoleSet();
-		if (!roles.contains(Roles.ADMIN))
-		{
-			// API access is for admins only; keys issued to regular users
-			// before that rule no longer work
-			LOG.warn("Rejected MCP token {} of {}: it has no admin role", token.id,
-				token.getMember().getUserName());
-			throw new AuthenticationFailedException("MCP token without admin role");
 		}
 		LOG.debug("MCP request authenticated as {} with token {}", token.getMember().getUserName(), token.id);
 		return QuarkusSecurityIdentity.builder()
 			.setPrincipal(new QuarkusPrincipal(token.getMember().getUserName()))
-			.addRoles(roles)
+			.addRole(Roles.ADMIN)
 			.build();
 	}
 }

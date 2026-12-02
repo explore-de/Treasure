@@ -8,6 +8,9 @@
   <p class="tokens-intro">
     {m:tokens.intro}
   </p>
+  <p class="tokens-intro">
+    {m:tokens.rules(signInMaxAgeDays)}
+  </p>
 
   {#if newSecret}
   <section class="table-card tokens-card tokens-new" aria-labelledby="newKeyTitle">
@@ -31,6 +34,7 @@
           <th>{m:tokens.colKey}</th>
           <th>{m:tokens.colCreated}</th>
           <th>{m:tokens.colLastUsed}</th>
+          <th>{m:tokens.colExpires}</th>
           <th class="col-actions"><span class="sr-only">{m:common.actions}</span></th>
         </tr>
       </thead>
@@ -41,6 +45,10 @@
           <td><span class="token-mono muted">{token.tokenPrefix}…</span></td>
           <td>{token.formattedCreatedAt}</td>
           <td>{#if token.lastUsedAt != null}{token.formattedLastUsedAt}{#else}{m:tokens.never}{/if}</td>
+          <td>
+            {#if token.expiresAt != null}{token.formattedExpiresAt}{#else}{m:tokens.never}{/if}
+            {#if token.expired}<span class="badge badge-unavailable">{m:tokens.expired}</span>{/if}
+          </td>
           <td class="col-actions">
             <form method="post" action="/tokens/{token.id}/revoke">
               {#authenticityToken /}
@@ -62,6 +70,13 @@
       <label class="sr-only" for="tokenName">{m:tokens.nameLabel}</label>
       <input class="field-input" type="text" id="tokenName" name="name" maxlength="100" required
              placeholder="{m:tokens.namePlaceholder}">
+      <label class="sr-only" for="tokenExpiry">{m:tokens.expiryLabel}</label>
+      <select class="field-input" id="tokenExpiry" name="expiresInDays">
+        <option value="30">{m:tokens.expiryDays(30)}</option>
+        <option value="90" selected>{m:tokens.expiryDays(90)}</option>
+        <option value="365">{m:tokens.expiryYear}</option>
+        <option value="">{m:tokens.expiryNone}</option>
+      </select>
       <button type="submit" class="btn btn-primary">{m:tokens.createSubmit}</button>
     </form>
   </section>

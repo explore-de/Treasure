@@ -2,7 +2,12 @@ package app.treasure.mcp.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -73,8 +78,149 @@ class McpTokenServiceTest extends McpTestSupport
 	void shouldReturnNullWhenOwnerOfTokenIsDeactivated()
 	{
 		// given
-		IssuedToken issued = memberWithToken("svc-deactivated");
+		IssuedToken issued = adminWithToken("svc-deactivated");
 		deactivate(issued.token().getMember().getId());
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnNullWhenTokenHasExpired()
+	{
+		// given
+		IssuedToken issued = adminWithToken("svc-expired");
+		expireAt(issued, LocalDateTime.now().minusDays(1));
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnTokenWhenExpiryIsStillAhead()
+	{
+		// given
+		IssuedToken issued = adminWithToken("svc-expiring");
+		expireAt(issued, LocalDateTime.now().plusDays(1));
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNotNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnTokenWhenOwnerIsAdminWhoJustSignedIn()
+	{
+		// given
+		IssuedToken issued = adminWithToken("svc-accepted");
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNotNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnNullWhenOwnerIsNoLongerAdmin()
+	{
+		// given
+		IssuedToken issued = adminWithToken("svc-demoted");
+		signedIn(issued.token().getMember().getId(), false, Instant.now());
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnNullWhenOwnerLastSignedInBeforeLimit()
+	{
+		// given
+		// the limit is 30 days
+		IssuedToken issued = adminWithToken("svc-absent");
+		signedIn(issued.token().getMember().getId(), true, Instant.now().minus(31, ChronoUnit.DAYS));
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnTokenWhenOwnerLastSignedInWithinLimit()
+	{
+		// given
+		// the limit is 30 days
+		IssuedToken issued = adminWithToken("svc-recent");
+		signedIn(issued.token().getMember().getId(), true, Instant.now().minus(29, ChronoUnit.DAYS));
+		try
+		{
+			// when
+			McpToken token = tokenService.authenticate(issued.secret());
+
+			// then
+			assertNotNull(token);
+		}
+		finally
+		{
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnNullWhenOwnerNeverSignedIn()
+	{
+		// given
+		IssuedToken issued = adminWithToken("svc-never");
+		signedIn(issued.token().getMember().getId(), true, null);
 		try
 		{
 			// when

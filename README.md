@@ -92,7 +92,10 @@ erDiagram
 device leaves it. `Device.deviceGroup` is a plain string matched by name; there is
 no foreign key to `TAG`. `Member.invited_by_member_id` records which admin added a
 member on the Members page. `MCP_TOKEN` stores only the SHA-256 hash of an API key
-plus a copy of the owner's roles at creation time. `Device.createdOn`, `deviceAge`
+and an optional expiry. A key acts as its owner as they are now: it is refused once
+it has expired, or when the owner is deactivated, is no longer an admin, or has not
+signed in to Treasure for 30 days (`TREASURE_API_KEYS_SIGN_IN_MAX_AGE`), which is
+what ends the keys of someone disabled in Entra. `Device.createdOn`, `deviceAge`
 (purchase date) and `deviceModelDate`
 (model year) are a timestamp, a date and an integer since `V1.0.4`; that migration kept
 the old free-text values in `*_legacy` columns, to be dropped once the stand data has
