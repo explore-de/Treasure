@@ -27,6 +27,19 @@
   {#authenticityToken /}
   <fieldset class="form-fieldset" {#if !inject:userContext.canEdit}disabled{/if}>
     {#deviceFormFields device=device groups=groups /}
+    {#if device.assignedTo != null}
+    <div class="form-section">
+      <h2 class="form-section-title">{m:deviceForm.assignment}</h2>
+      <div class="form-grid">
+        <div class="field">
+          <label class="field-label" for="pickupTime">{m:field.pickupTime}</label>
+          <input class="field-input" type="datetime-local" id="pickupTime" name="pickupTime" required
+                 autocomplete="off" value="{device.pickupTimeInput}">
+          <span class="field-hint">{m:deviceForm.pickupTimeHint(device.bookedName)}</span>
+        </div>
+      </div>
+    </div>
+    {/if}
   </fieldset>
   <div class="form-actions">
     {#if inject:userContext.canEdit}

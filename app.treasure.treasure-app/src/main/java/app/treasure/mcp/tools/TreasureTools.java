@@ -1,6 +1,7 @@
 package app.treasure.mcp.tools;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -54,6 +55,7 @@ public class TreasureTools
 	private static final String NO_GROUP = "No group";
 	private static final String CONDITION_DESCRIPTION = "Condition: 'perfect', 'lightly damaged', "
 		+ "'heavily damaged' or 'broken'";
+	private static final String PICKUP_TIME_FORMAT = "local time as yyyy-MM-ddTHH:mm, e.g. 2026-03-15T09:30";
 
 	@Inject
 	DeviceRepository deviceRepository;
@@ -279,11 +281,15 @@ public class TreasureTools
 	@RolesAllowed(Roles.ADMIN)
 	@Tool(name = "assign_device", description = "Hands a device to a member. The change is recorded in the "
 		+ "device history under your name. A device held by someone else moves to the new member. "
-		+ "Deactivated members are refused.")
+		+ "Deactivated members are refused. Pass pickupTime for a hand-over that already happened; for the "
+		+ "member who already holds the device it corrects their pickup time.")
 	DeviceSummary assignDevice(
 		@ToolArg(description = "Device id, see list_devices") long deviceId,
-		@ToolArg(description = "Username of the member, see list_members") String username)
+		@ToolArg(description = "Username of the member, see list_members") String username,
+		@ToolArg(description = "When the member picked the device up, " + PICKUP_TIME_FORMAT
+			+ "; not in the future, default is now", required = false) String pickupTime)
 	{
+		LocalDateTime pickedUpAt = parsePickupTime(pickupTime);
 		Device device = findDevice(deviceId);
 		Member member = memberRepository.findByUsername(username == null ? null : username.trim());
 		if (member == null)
@@ -293,9 +299,13 @@ public class TreasureTools
 		}
 		try
 		{
-			if (assignmentService.assign(device, member, actor()))
+			if (assignmentService.assign(device, member, actor(), pickedUpAt))
 			{
 				LOG.info("MCP: device {} assigned to {} by {}", deviceId, member.getUserName(), actorName());
+			}
+			else if (pickedUpAt != null && assignmentService.changePickupTime(device, pickedUpAt, actor()))
+			{
+				LOG.info("MCP: pickup time of device {} set to {} by {}", deviceId, pickedUpAt, actorName());
 			}
 		}
 		catch (DeviceValidationException e)
@@ -357,8 +367,8 @@ public class TreasureTools
 	@RolesAllowed(Roles.ADMIN)
 	@Tool(name = "update_device", description = "Changes details of a device. Only the fields you pass change; "
 		+ "pass an empty string to clear a text field, modelYear 0 to clear the year. Who holds the device is "
-		+ "changed with assign_device and unassign_device instead. Every changed field is recorded in the "
-		+ "device history under your name.")
+		+ "changed with assign_device and unassign_device instead; pickupTime corrects when the current "
+		+ "holder picked it up. Every changed field is recorded in the device history under your name.")
 	DeviceDetails updateDevice(
 		@ToolArg(description = "Device id, see list_devices") long deviceId,
 		@ToolArg(description = "New name; up to 50 characters, cannot be cleared", required = false) String name,
@@ -374,9 +384,12 @@ public class TreasureTools
 		@ToolArg(description = "Company that owns the device", required = false) String owningCompany,
 		@ToolArg(description = CONDITION_DESCRIPTION, required = false) String condition,
 		@ToolArg(description = "Where the device is kept", required = false) String location,
-		@ToolArg(description = "Free-text notes", required = false) String extraInfo)
+		@ToolArg(description = "Free-text notes", required = false) String extraInfo,
+		@ToolArg(description = "When the holder picked the device up, " + PICKUP_TIME_FORMAT
+			+ "; only for an assigned device, not in the future", required = false) String pickupTime)
 	{
 		Device device = findDevice(deviceId);
+		LocalDateTime pickedUpAt = parsePickupTime(pickupTime);
 		DeviceData current = DeviceData.of(device);
 		DeviceData changed = new DeviceData(
 			keepOr(current.name(), name),
@@ -395,7 +408,20 @@ public class TreasureTools
 			keepOr(current.extraInfo(), extraInfo));
 		try
 		{
+			if (pickedUpAt != null)
+			{
+				// checked first, so a refused time changes nothing
+				if (device.getAssignedTo() == null)
+				{
+					throw new DeviceValidationException("device.error.pickupTimeNotAssigned");
+				}
+				assignmentService.checkPickupTime(pickedUpAt);
+			}
 			deviceService.update(device, changed, actor());
+			if (pickedUpAt != null)
+			{
+				assignmentService.changePickupTime(device, pickedUpAt, actor());
+			}
 		}
 		catch (DeviceValidationException e)
 		{
@@ -483,6 +509,23 @@ public class TreasureTools
 		catch (DateTimeParseException e)
 		{
 			throw new ToolCallException("Purchase date must be written as yyyy-MM-dd, e.g. 2024-03-15.");
+		}
+	}
+
+	/** Reads yyyy-MM-ddTHH:mm; null when the argument was left out. */
+	private static LocalDateTime parsePickupTime(String value)
+	{
+		if (value == null || value.isBlank())
+		{
+			return null;
+		}
+		try
+		{
+			return LocalDateTime.parse(value.trim());
+		}
+		catch (DateTimeParseException e)
+		{
+			throw new ToolCallException("Pickup time must be written as yyyy-MM-ddTHH:mm, e.g. 2026-03-15T09:30.");
 		}
 	}
 

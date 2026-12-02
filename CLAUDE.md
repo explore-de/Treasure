@@ -107,6 +107,14 @@ shared/
 the `status` column was dropped in `V1.0.7`. Filter on `assignedTo`, never on a
 status string.
 
+**Pickup time (Ausgabezeit)** is set to now on assignment and cleared on
+unassignment. An admin can correct it while the device is assigned: the edit
+form shows a `pickupTime` field only then, and the MCP tools `assign_device`
+and `update_device` take a `pickupTime` argument (`yyyy-MM-ddTHH:mm`). All of
+them go through `DeviceAssignmentService` (`assign` with a time,
+`changePickupTime`), which refuses a time in the future and records an
+`UPDATED pickupTime` history entry.
+
 **Paged lists:** the device list and the Members page show `Pager.PAGE_SIZE`
 (25) rows per page. Filtering happens in the database
 (`DeviceRepository.search(DeviceSearch)`), never by loading every device.

@@ -41,6 +41,20 @@ class DeviceTest
 	}
 
 	@Test
+	void shouldFormatPickupTimeForDateTimeInputWhenItIsSet()
+	{
+		// given
+		Device device = new Device();
+		device.setPickupTime(LocalDateTime.of(2026, 6, 30, 14, 5, 59));
+
+		// when
+		String value = device.getPickupTimeInput();
+
+		// then
+		assertEquals("2026-06-30T14:05", value);
+	}
+
+	@Test
 	void shouldFormatPickupTime()
 	{
 		Device device = new Device();

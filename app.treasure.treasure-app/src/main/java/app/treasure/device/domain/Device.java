@@ -250,6 +250,14 @@ public class Device extends PanacheEntity
 		return pickupTime != null ? pickupTime.format(formatter) : "";
 	}
 
+	private static final DateTimeFormatter inputFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
+
+	/** The pickup time as a datetime-local input expects it, or "". */
+	public String getPickupTimeInput()
+	{
+		return pickupTime != null ? pickupTime.format(inputFormatter) : "";
+	}
+
 	/**
 	 * Whole days since the device was handed out; 0 when it is not assigned.
 	 */

@@ -1,6 +1,7 @@
 package app.treasure.device.api;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -264,7 +265,8 @@ public class DeviceResource extends Controller
 		@RestForm String deviceHDDStorage,
 		@RestForm String deviceRAM,
 		@RestForm String deviceModelDate,
-		@RestForm String deviceLocation)
+		@RestForm String deviceLocation,
+		@RestForm String pickupTime)
 	{
 		DateFields dates = parseDateFields(deviceAge, deviceModelDate);
 		if (dates == null)
@@ -279,12 +281,37 @@ public class DeviceResource extends Controller
 		{
 			throw new NotFoundException();
 		}
+		// the form has the field only while somebody holds the device
+		LocalDateTime pickedUpAt = null;
+		if (device.getAssignedTo() != null && pickupTime != null && !pickupTime.isBlank())
+		{
+			try
+			{
+				pickedUpAt = LocalDateTime.parse(pickupTime.trim());
+			}
+			catch (DateTimeParseException e)
+			{
+				flash(FlashKeys.ERROR, i18n.getMessage("device.flash.invalidPickupTime"));
+				seeOther("/devices/" + id + "/edit");
+				return;
+			}
+		}
 		DeviceData data = new DeviceData(deviceName, deviceSerialNumber, deviceNumber, group, deviceModel,
 			deviceProzessor, deviceRAM, deviceHDDStorage, dates.modelYear(), dates.purchasedOn(), regCompany,
 			deviceDamage, deviceLocation, extraInfo);
 		try
 		{
-			deviceService.update(device, data, currentMember());
+			Member actor = currentMember();
+			if (pickedUpAt != null)
+			{
+				// checked first, so a refused time saves nothing
+				assignmentService.checkPickupTime(pickedUpAt);
+			}
+			deviceService.update(device, data, actor);
+			if (pickedUpAt != null && assignmentService.changePickupTime(device, pickedUpAt, actor))
+			{
+				LOG.info("Pickup time of device {} set to {}", id, pickedUpAt);
+			}
 		}
 		catch (DeviceValidationException e)
 		{

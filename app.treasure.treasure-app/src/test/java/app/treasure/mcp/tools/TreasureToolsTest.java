@@ -360,6 +360,188 @@ class TreasureToolsTest extends McpTestSupport
 		}
 	}
 
+	@Test
+	void shouldStoreGivenPickupTimeWhenAssignDeviceGetsOne()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-assign");
+		String holder = createTestMember(unique("tools-pickup-holder")).getUserName();
+		Long deviceId = createFreeDevice(unique("ToolsPickup"), unique("SN"));
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when
+			client.when()
+				.toolsCall("assign_device", Map.of("deviceId", deviceId, "username", holder, "pickupTime", "2026-03-15T09:30"), r -> {
+				})
+				.thenAssertResults();
+
+			// then
+			assertEquals(LocalDateTime.of(2026, 3, 15, 9, 30), findDevice(deviceId).getPickupTime());
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldCorrectPickupTimeWhenAssignDeviceNamesTheCurrentHolder()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-again");
+		String holder = issued.token().getMember().getUserName();
+		Long deviceId = createDeviceHeldBy(unique("ToolsPickupAgain"), holder);
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when
+			client.when()
+				.toolsCall("assign_device", Map.of("deviceId", deviceId, "username", holder, "pickupTime", "2026-03-15T09:30"), r -> {
+				})
+				.thenAssertResults();
+
+			// then
+			assertEquals(LocalDateTime.of(2026, 3, 15, 9, 30), findDevice(deviceId).getPickupTime());
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnToolErrorWhenAssignDeviceGetsFuturePickupTime()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-future");
+		String holder = createTestMember(unique("tools-future-holder")).getUserName();
+		Long deviceId = createFreeDevice(unique("ToolsFuture"), unique("SN"));
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when / then
+			client.when()
+				.toolsCall("assign_device", Map.of("deviceId", deviceId, "username", holder, "pickupTime", "2999-01-01T00:00"),
+					r -> assertEquals("true: Pickup time cannot be in the future.",
+						r.isError() + ": " + r.firstContent().asText().text()))
+				.thenAssertResults();
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnToolErrorWhenAssignDeviceGetsUnreadablePickupTime()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-format");
+		String holder = createTestMember(unique("tools-format-holder")).getUserName();
+		Long deviceId = createFreeDevice(unique("ToolsFormat"), unique("SN"));
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when / then
+			client.when()
+				.toolsCall("assign_device", Map.of("deviceId", deviceId, "username", holder, "pickupTime", "15.03.2026"),
+					r -> assertEquals("true: Pickup time must be written as yyyy-MM-ddTHH:mm, e.g. 2026-03-15T09:30.",
+						r.isError() + ": " + r.firstContent().asText().text()))
+				.thenAssertResults();
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldCorrectPickupTimeWhenUpdateDeviceGetsOne()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-update");
+		Long deviceId = createDeviceHeldBy(unique("ToolsPickupUpdate"), issued.token().getMember().getUserName());
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when
+			client.when()
+				.toolsCall("update_device", Map.of("deviceId", deviceId, "pickupTime", "2026-03-15T09:30"), r -> {
+				})
+				.thenAssertResults();
+
+			// then
+			assertEquals(LocalDateTime.of(2026, 3, 15, 9, 30), findDevice(deviceId).getPickupTime());
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldRecordPickupTimeChangeUnderTokenOwnerWhenUpdateDeviceGetsOne()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-history");
+		Long deviceId = createDeviceHeldBy(unique("ToolsPickupHistory"), issued.token().getMember().getUserName());
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when
+			client.when()
+				.toolsCall("update_device", Map.of("deviceId", deviceId, "pickupTime", "2026-03-15T09:30"), r -> {
+				})
+				.thenAssertResults();
+
+			// then
+			DeviceHistory entry = latestHistory(deviceId);
+			assertEquals("pickupTime 2026-03-15T09:30 by " + issued.token().getMember().getUserName(),
+				entry.getFieldName() + " " + entry.getNewValue() + " by " + entry.getActor().getUserName());
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
+	@Test
+	void shouldReturnToolErrorWhenUpdateDeviceGetsPickupTimeForAvailableDevice()
+	{
+		// given
+		IssuedToken issued = adminWithToken("tools-pickup-free");
+		Long deviceId = createFreeDevice(unique("ToolsPickupFree"), unique("SN"));
+		McpStreamableTestClient client = connect(issued);
+		try
+		{
+			// when / then
+			client.when()
+				.toolsCall("update_device", Map.of("deviceId", deviceId, "pickupTime", "2026-03-15T09:30"),
+					r -> assertEquals("true: Only an assigned device has a pickup time.",
+						r.isError() + ": " + r.firstContent().asText().text()))
+				.thenAssertResults();
+		}
+		finally
+		{
+			client.disconnect();
+			deleteDevice(deviceId);
+			deleteToken(issued);
+		}
+	}
+
 	@Transactional(TxType.REQUIRES_NEW)
 	String phoneOf(String username)
 	{

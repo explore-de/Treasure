@@ -539,6 +539,167 @@ class DeviceResourceTest
 			.when().post("/devices/" + deviceId + "/unassign");
 	}
 
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldStorePickupTimeWhenEditFormSendsOne()
+	{
+		// given
+		String name = "PickupSet" + UUID.randomUUID();
+		Long deviceId = createAssignedDevice(name, "maria");
+		try
+		{
+			// when
+			postUpdate(deviceId, Map.of("deviceName", name, "pickupTime", "2026-03-15T09:30"));
+
+			// then
+			assertEquals(LocalDateTime.of(2026, 3, 15, 9, 30), findDevice(deviceId).getPickupTime());
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldRecordNewPickupTimeInHistoryWhenEditFormChangesIt()
+	{
+		// given
+		String name = "PickupHistory" + UUID.randomUUID();
+		Long deviceId = createAssignedDevice(name, "maria");
+		try
+		{
+			// when
+			postUpdate(deviceId, Map.of("deviceName", name, "pickupTime", "2026-03-15T09:30"));
+
+			// then
+			DeviceHistory entry = historyFor(deviceId).get(0);
+			assertEquals("UPDATED pickupTime 2026-03-15T09:30",
+				entry.getEventType() + " " + entry.getFieldName() + " " + entry.getNewValue());
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldRecordNothingWhenEditFormSendsThePickupTimeItShowed()
+	{
+		// given
+		String name = "PickupSame" + UUID.randomUUID();
+		Long deviceId = createAssignedDevice(name, "maria");
+		String shown = findDevice(deviceId).getPickupTimeInput();
+		try
+		{
+			// when
+			postUpdate(deviceId, Map.of("deviceName", name, "pickupTime", shown));
+
+			// then
+			assertEquals(0, historyFor(deviceId).size());
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldKeepPickupTimeWhenEditFormSendsOneInTheFuture()
+	{
+		// given
+		String name = "PickupFuture" + UUID.randomUUID();
+		Long deviceId = createAssignedDevice(name, "maria");
+		LocalDateTime before = findDevice(deviceId).getPickupTime();
+		try
+		{
+			// when
+			postUpdate(deviceId, Map.of("deviceName", name, "pickupTime", "2999-01-01T00:00"));
+
+			// then
+			assertEquals(before, findDevice(deviceId).getPickupTime());
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldLeaveDeviceWithoutPickupTimeWhenEditFormSendsOneForAvailableDevice()
+	{
+		// given
+		String name = "PickupFree" + UUID.randomUUID();
+		Long deviceId = createFreeDevice(name);
+		try
+		{
+			// when
+			postUpdate(deviceId, Map.of("deviceName", name, "pickupTime", "2026-03-15T09:30"));
+
+			// then
+			assertNull(findDevice(deviceId).getPickupTime());
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldOfferPickupTimeFieldWhenEditedDeviceIsAssigned()
+	{
+		// given
+		Long deviceId = createAssignedDevice("PickupField" + UUID.randomUUID(), "maria");
+		try
+		{
+			// when
+			Response response = given().when().get("/devices/" + deviceId + "/edit");
+
+			// then
+			response.then().body(containsString("name=\"pickupTime\" required"));
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	@Test
+	@TestSecurity(user = "maria", roles = Roles.ADMIN)
+	void shouldOfferNoPickupTimeFieldWhenEditedDeviceIsAvailable()
+	{
+		// given
+		Long deviceId = createFreeDevice("PickupNoField" + UUID.randomUUID());
+		try
+		{
+			// when
+			Response response = given().when().get("/devices/" + deviceId + "/edit");
+
+			// then
+			response.then().body(not(containsString("name=\"pickupTime\"")));
+		}
+		finally
+		{
+			deleteDevices(deviceId);
+		}
+	}
+
+	private Response postUpdate(Long deviceId, Map<String, String> fields)
+	{
+		String csrfToken = csrfToken();
+		return given()
+			.redirects().follow(false)
+			.cookie("csrf-token", csrfToken)
+			.formParam("csrf-token", csrfToken)
+			.contentType("application/x-www-form-urlencoded; charset=UTF-8")
+			.formParams(fields)
+			.when().post("/devices/" + deviceId + "/update");
+	}
+
 	private Response postCreate(String deviceName, String group)
 	{
 		return postCreate(Map.of("deviceName", deviceName, "group", group));
