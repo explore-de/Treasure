@@ -805,6 +805,7 @@ a.bar-label:hover { color: var(--treasure-primary-text); }
 .token-code + .tokens-hint { margin-top: 14px; }
 .tokens-create-row { display: flex; gap: 8px; }
 .tokens-create-row .field-input { flex: 1; min-width: 0; }
+.tokens-create-row select.field-input { flex: 0 0 auto; width: auto; }
 .tokens-create-row .btn { flex-shrink: 0; }
 .tokens-empty { margin: 0; padding: 20px 24px; font-size: 14px; color: var(--muted); }
 .tokens-new { border-left: 3px solid var(--treasure-primary); }

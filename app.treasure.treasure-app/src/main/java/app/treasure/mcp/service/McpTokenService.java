@@ -5,12 +5,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Set;
-import java.util.TreeSet;
 
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,7 +22,16 @@ import jakarta.enterprise.context.control.ActivateRequestContext;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 
-/** Issues, checks and revokes the personal API tokens of the MCP endpoint. */
+/**
+ * Issues, checks and revokes the personal API tokens of the MCP endpoint.
+ * <p>
+ * A token proves only that somebody holds the secret. Whether it is accepted
+ * depends on its owner as they are now: active, an admin at their last sign-in,
+ * and signed in to the web app within
+ * {@code treasure.api-keys.sign-in-max-age}. That last rule is what ends the
+ * tokens of someone who can no longer sign in at all, and it bounds how old the
+ * stored admin flag can be.
+ */
 @ApplicationScoped
 public class McpTokenService
 {
@@ -44,6 +53,10 @@ public class McpTokenService
 	@Inject
 	McpTokenRepository tokenRepository;
 
+	/** How long after its owner's last sign-in a token is still accepted. */
+	@ConfigProperty(name = "treasure.api-keys.sign-in-max-age")
+	Duration signInMaxAge;
+
 	/**
 	 * A freshly issued token; the secret exists only here and is never stored.
 	 */
@@ -51,8 +64,13 @@ public class McpTokenService
 	{
 	}
 
+	/**
+	 * @param expiresInDays
+	 *            how many days from now the token is accepted, or null for one
+	 *            that never expires
+	 */
 	@Transactional
-	public IssuedToken issue(Member member, String name, Set<String> roles)
+	public IssuedToken issue(Member member, String name, Integer expiresInDays)
 	{
 		byte[] bytes = new byte[TOKEN_BYTES];
 		random.nextBytes(bytes);
@@ -63,8 +81,9 @@ public class McpTokenService
 		token.setName(name.trim());
 		token.setTokenHash(hash(secret));
 		token.setTokenPrefix(secret.substring(0, SHOWN_PREFIX_LENGTH));
-		token.setRoles(String.join(",", new TreeSet<>(roles)));
-		token.setCreatedAt(LocalDateTime.now());
+		LocalDateTime now = LocalDateTime.now();
+		token.setCreatedAt(now);
+		token.setExpiresAt(expiresInDays != null ? now.plusDays(expiresInDays) : null);
 		tokenRepository.persist(token);
 
 		LOG.info("Issued MCP token {} '{}' for {}", token.id, token.getName(), member.getUserName());
@@ -72,9 +91,10 @@ public class McpTokenService
 	}
 
 	/**
-	 * The token the secret belongs to, or null when it is unknown or revoked or
-	 * its member is deactivated. Runs during authentication, where no request
-	 * context is active yet.
+	 * The token the secret belongs to, or null when it is not accepted: unknown
+	 * or revoked, expired, or its member is deactivated, is not an admin, or
+	 * has not signed in recently enough. Runs during authentication, where no
+	 * request context is active yet.
 	 */
 	@ActivateRequestContext
 	@Transactional
@@ -89,20 +109,51 @@ public class McpTokenService
 		{
 			return null;
 		}
-		if (!token.getMember().isActive())
+		LocalDateTime now = LocalDateTime.now();
+		Member owner = token.getMember();
+		if (token.isExpiredAt(now))
 		{
-			LOG.warn("Rejected MCP token {}: {} is deactivated", token.id, token.getMember().getUserName());
+			LOG.warn("Rejected MCP token {}: it expired at {}", token.id, token.getExpiresAt());
 			return null;
 		}
-		LocalDateTime now = LocalDateTime.now();
+		if (!owner.isActive())
+		{
+			LOG.warn("Rejected MCP token {}: {} is deactivated", token.id, owner.getUserName());
+			return null;
+		}
+		if (!owner.isAdmin())
+		{
+			// API access is for admins only
+			LOG.warn("Rejected MCP token {}: {} is not an admin", token.id, owner.getUserName());
+			return null;
+		}
+		if (!signedInRecently(owner))
+		{
+			LOG.warn("Rejected MCP token {}: {} last signed in at {}, the limit is {} days", token.id,
+				owner.getUserName(), owner.getLastSignInAt(), signInMaxAge.toDays());
+			return null;
+		}
 		if (token.getLastUsedAt() == null || token.getLastUsedAt().isBefore(now.minus(LAST_USED_RESOLUTION)))
 		{
 			token.setLastUsedAt(now);
 		}
-		// touch the lazy parts here, the identity is built after the
-		// transaction ends
-		token.getMember().getUserName();
 		return token;
+	}
+
+	/** Whole days a token stays accepted after its owner's last sign-in. */
+	public long getSignInMaxAgeDays()
+	{
+		return signInMaxAge.toDays();
+	}
+
+	/**
+	 * Whether the member's last sign-in to the web app is within the limit. A
+	 * member who never signed in has none.
+	 */
+	private boolean signedInRecently(Member member)
+	{
+		Instant lastSignIn = member.getLastSignInAt();
+		return lastSignIn != null && lastSignIn.isAfter(Instant.now().minus(signInMaxAge));
 	}
 
 	/** Deletes the token when it belongs to the member; false otherwise. */

@@ -1,6 +1,7 @@
 package app.treasure.member.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -182,6 +183,115 @@ class MemberProvisioningServiceTest
 		{
 			deleteMember(email);
 		}
+	}
+
+	@Test
+	void shouldMarkMemberAsAdminWhenSignInCarriesAdminRole()
+	{
+		// given
+		String username = "signin.admin@example.com";
+		provisioningService.ensureMember(username, entraToken(username));
+		try
+		{
+			// when
+			provisioningService.recordSignIn(username, true);
+
+			// then
+			assertTrue(findMember(username).isAdmin());
+		}
+		finally
+		{
+			deleteMember(username);
+		}
+	}
+
+	@Test
+	void shouldUnmarkMemberAsAdminWhenSignInNoLongerCarriesAdminRole()
+	{
+		// given
+		String username = "signin.demoted@example.com";
+		provisioningService.ensureMember(username, entraToken(username));
+		provisioningService.recordSignIn(username, true);
+		try
+		{
+			// when
+			provisioningService.recordSignIn(username, false);
+
+			// then
+			assertFalse(findMember(username).isAdmin());
+		}
+		finally
+		{
+			deleteMember(username);
+		}
+	}
+
+	@Test
+	void shouldStoreSignInTimeWhenSignInIsRecorded()
+	{
+		// given
+		String username = "signin.timed@example.com";
+		provisioningService.ensureMember(username, entraToken(username));
+		try
+		{
+			// when
+			provisioningService.recordSignIn(username, false);
+
+			// then
+			assertNotNull(findMember(username).getLastSignInAt());
+		}
+		finally
+		{
+			deleteMember(username);
+		}
+	}
+
+	@Test
+	void shouldTreatSignInAsRecordedWhenSameRoleWasJustRecorded()
+	{
+		// given
+		String username = "signin.repeated@example.com";
+		provisioningService.ensureMember(username, entraToken(username));
+		provisioningService.recordSignIn(username, true);
+		try
+		{
+			// when
+			boolean recorded = provisioningService.isSignInRecorded(username, true);
+
+			// then
+			assertTrue(recorded);
+		}
+		finally
+		{
+			deleteMember(username);
+		}
+	}
+
+	@Test
+	void shouldTreatSignInAsNotRecordedWhenRoleDiffersFromLastRecorded()
+	{
+		// given
+		String username = "signin.changed@example.com";
+		provisioningService.ensureMember(username, entraToken(username));
+		provisioningService.recordSignIn(username, true);
+		try
+		{
+			// when
+			boolean recorded = provisioningService.isSignInRecorded(username, false);
+
+			// then
+			assertFalse(recorded);
+		}
+		finally
+		{
+			deleteMember(username);
+		}
+	}
+
+	@Transactional(TxType.REQUIRES_NEW)
+	Member findMember(String username)
+	{
+		return memberRepository.findByUsername(username);
 	}
 
 	@Transactional(TxType.REQUIRES_NEW)

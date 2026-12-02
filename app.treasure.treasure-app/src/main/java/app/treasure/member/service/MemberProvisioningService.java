@@ -1,8 +1,10 @@
 package app.treasure.member.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -22,6 +24,9 @@ import jakarta.transaction.Transactional.TxType;
  * identity provider. Dev mode bootstraps its demo users; on a stand members
  * come into existence here or when an admin adds them; this class links such a
  * member to their login on the first sign-in.
+ * <p>
+ * It also keeps what a sign-in says about a member: when it happened and
+ * whether it carried the admin role. API keys are measured against both.
  */
 @ApplicationScoped
 public class MemberProvisioningService
@@ -38,9 +43,56 @@ public class MemberProvisioningService
 	 */
 	private final Set<String> knownUsernames = ConcurrentHashMap.newKeySet();
 
+	/**
+	 * A member's sign-in is written at most this often, not on every request of
+	 * a session: the time is compared against a limit counted in days.
+	 */
+	static final Duration SIGN_IN_RESOLUTION = Duration.ofHours(1);
+
+	/** What was last written for a username, to skip the write until then. */
+	private record RecordedSignIn(Instant at, boolean admin)
+	{
+	}
+
+	private final Map<String, RecordedSignIn> recordedSignIns = new ConcurrentHashMap<>();
+
 	public boolean isKnown(String username)
 	{
 		return knownUsernames.contains(username);
+	}
+
+	/**
+	 * Whether a sign-in of this user with this role was written recently, so
+	 * the request has nothing to record. A changed role always has.
+	 */
+	public boolean isSignInRecorded(String username, boolean admin)
+	{
+		RecordedSignIn recorded = recordedSignIns.get(username);
+		return recorded != null && recorded.admin() == admin
+			&& recorded.at().isAfter(Instant.now().minus(SIGN_IN_RESOLUTION));
+	}
+
+	/**
+	 * Stores that the member is using the web app with a login right now, and
+	 * whether that login carries the admin role.
+	 */
+	@Transactional(TxType.REQUIRES_NEW)
+	public void recordSignIn(String username, boolean admin)
+	{
+		Member member = memberRepository.findByUsername(username);
+		if (member == null)
+		{
+			return;
+		}
+		Instant now = Instant.now();
+		member.setLastSignInAt(now);
+		if (member.isAdmin() != admin)
+		{
+			LOG.info("Member {} ({}) {} the admin role with this sign-in", member.getDisplayName(), username,
+				admin ? "gained" : "lost");
+			member.setAdmin(admin);
+		}
+		recordedSignIns.put(username, new RecordedSignIn(now, admin));
 	}
 
 	/**
