@@ -79,7 +79,7 @@ mcp/
   api                TokenResource: /tokens, an admin's personal API keys (shown once, stored hashed)
   domain/repository  McpToken, McpTokenRepository
   security           McpTokenAuthenticationMechanism + McpTokenIdentityProvider: "Bearer trs_..." on /mcp only
-  service            McpTokenService (issue, authenticate, revoke)
+  service            McpTokenService (issue with an optional expiry, authenticate, revoke)
   tools              TreasureTools: the MCP tools (list/get/create/update/assign devices, members, overview)
 member/
   api                MemberResource: /members, everyone who can hold a device and what they hold; admins add members
@@ -95,7 +95,7 @@ shared/
   domain/repository  Tag, TagRepository (the device-group registry)
   api                LanguageResource: POST /language, the language switch of the account panel
   security           Roles, AdminGroupAugmentor (Entra admin group -> admin role),
-                     FirstLoginFilter (creates the Member for an unknown OIDC principal),
+                     FirstLoginFilter (creates the Member for an unknown OIDC principal and records each sign-in on it),
                      SecurityHeadersFilter (Content-Security-Policy on every rendered page)
   template           UserContext (available in templates as inject:userContext)
   util               FlashKeys, Pager (page number, counts and prev/next links of a paged list),
@@ -165,8 +165,14 @@ Only an admin (`Roles.ADMIN`, the role value `admin`) may change data
 `inject:userContext.canEdit` in templates); everyone else who is signed in only
 reads, except their own name, email and phone (`MemberService.mayEdit`, also used by
 the MCP tool `update_member`). API keys (`/tokens`) and the MCP endpoint are
-admin-only: `McpTokenIdentityProvider` rejects a key that does not carry
-the admin role. That is the only role. A `super_admin` role existed until
+admin-only, and a key is measured against its owner as they are now, not as
+they were when it was created: `McpTokenService.authenticate` refuses a key
+that has expired (`McpToken.expiresAt`, optional), or whose owner is
+deactivated, is no longer an admin (`Member.admin`), or last signed in to the
+web app more than `treasure.api-keys.sign-in-max-age` (30 days) ago
+(`Member.lastSignInAt`). `FirstLoginFilter` writes both member fields from the
+OIDC login, at most once an hour per person. That is what ends the keys of
+someone disabled in Entra. Admin is the only role. A `super_admin` role existed until
 2026-11-05 and a `user` role until 2026-11-17; neither gated anything (a
 signed-in person without a role already had exactly the rights of `user`), so
 both were removed.

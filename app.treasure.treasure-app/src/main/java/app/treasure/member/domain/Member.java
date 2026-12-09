@@ -66,6 +66,20 @@ public class Member extends PanacheEntity
 	@Column(nullable = false)
 	private boolean active = true;
 
+	/**
+	 * Whether the member's last sign-in carried the admin role. The role itself
+	 * comes from the login; this copy is what an API key acts with, since a key
+	 * has no login to ask.
+	 */
+	@Column(nullable = false)
+	private boolean admin;
+
+	/**
+	 * When the member last used the web app with a login; null until they do.
+	 * Their API keys are accepted only while this is recent.
+	 */
+	private Instant lastSignInAt;
+
 	public Long getId()
 	{
 		return id;
@@ -165,6 +179,26 @@ public class Member extends PanacheEntity
 	public void setActive(boolean active)
 	{
 		this.active = active;
+	}
+
+	public boolean isAdmin()
+	{
+		return admin;
+	}
+
+	public void setAdmin(boolean admin)
+	{
+		this.admin = admin;
+	}
+
+	public Instant getLastSignInAt()
+	{
+		return lastSignInAt;
+	}
+
+	public void setLastSignInAt(Instant lastSignInAt)
+	{
+		this.lastSignInAt = lastSignInAt;
 	}
 
 	public Long getInvitedByMemberId()
